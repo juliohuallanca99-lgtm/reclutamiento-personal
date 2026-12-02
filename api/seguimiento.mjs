@@ -56,8 +56,19 @@ const aPagina = f => ({
   obs: f.observaciones || '',
   por: f.actualizado_por,
   en: f.actualizado_en,
-  h: Array.isArray(f.historial) ? f.historial : []
+  h: Array.isArray(f.historial) ? f.historial : [],
+  // Tipo de mano de obra: MOI (indirecta) o MOD (directa).
+  cat: f.cat === 'MOD' ? 'MOD' : 'MOI'
 });
+
+/* MOI / MOD se guarda en su propia sentencia: si la columna «cat» aún
+   no existe en la base (falta correr tipo-mo-seguimiento.sql), la ficha
+   se guarda igual y solo se pierde ese dato. */
+const catDe = v => (v === 'MOD' ? 'MOD' : 'MOI');
+async function guardarCat(id, cat) {
+  try { await sql`update seguimiento_personal set cat = ${cat} where id = ${id}`; return cat; }
+  catch (e) { console.error('seguimiento cat (¿falta tipo-mo-seguimiento.sql?):', e.message); return 'MOI'; }
+}
 
 /* ---------------------------------------------------------------
    Historial del proceso
@@ -357,10 +368,7 @@ async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       const filas = await sql`
-        select id, item, dni, nombre, funcion, telefono, servicio, estado_proceso,
-               etapas, capacitaciones, movilizacion, observaciones,
-               actualizado_por, actualizado_en, historial
-          from seguimiento_personal
+        select * from seguimiento_personal
          order by item nulls last, id
       `;
       const personal = filas.map(aPagina);
@@ -437,6 +445,7 @@ async function handler(req, res) {
                   etapas, capacitaciones, movilizacion, observaciones,
                   actualizado_por, actualizado_en
       `;
+      fila.cat = await guardarCat(fila.id, catDe(d.cat));
       return res.status(201).json(aPagina(fila));
     } catch (e) {
       if (e.code === '23505') {
@@ -492,6 +501,7 @@ async function handler(req, res) {
                   actualizado_por, actualizado_en, historial
       `;
       if (!fila) return res.status(404).json({ error: 'No se encontró la ficha.' });
+      fila.cat = await guardarCat(fila.id, catDe(d.cat));
       return res.status(200).json(aPagina(fila));
 
     } catch (e) {
